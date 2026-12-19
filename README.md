@@ -34,11 +34,6 @@ same filter, and throws the extra away. The transient (far left) goes with it.
 These are the same 100 spikes and the same filter as in step 3. The spread at the left edge
 drops from 24 to 7 µV (SD). This unit was picked because it shows the problem clearly.
 
-**Across recordings.** The first four rows are Neuropixels 2.0. The last is Neuropixels 1.0,
-whose spike band is already high-passed in hardware, so phy's default is fine there.
-
-![Phy's default vs filtering with context, five recordings](docs/edge.png)
-
 ## Install
 
 Clone this repo into a folder of plugins, then add to `~/.phy/phy_config.py`:
