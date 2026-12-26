@@ -12,27 +12,34 @@ spikes.
 ![Two seconds of one raw channel](docs/1_wideband.png)
 
 **2. So the waveforms have to be filtered.** Each spike rides on whatever the slow signal is
-doing at that moment. Without a filter, 100 spikes from one unit are scattered over about
-2000 µV, and the spike is barely visible.
+doing at that moment. Without a filter, the slow signal is still sloping or bending under each
+spike. Even with each snippet centred, 100 spikes from one unit tilt different ways and spread
+over about three times the spike's own size.
 
 ![One spike, and 100 unfiltered spikes](docs/2_unfiltered.png)
 
-**3. By default, phy cuts first and filters second.** It cuts out about 2 ms around each
-spike, then high-passes that snippet at 150 Hz. One cycle at 150 Hz lasts 6.7 ms, so the
-filter never settles: its start-up transient (ringing) covers the snippet. The slow signal
-is different under every spike, so the traces fan out at the edges.
+## Two ways to filter
 
-![Phy's default: cut 2 ms, then filter](docs/3_phy_default.png)
+The sorter gives a time for each spike. Before filtering, you choose how much data to cut
+around it. Below, **pink** is always the 2 ms window and **green** the 42 ms window.
 
-## The fix
+- **Pink, phy's default:** cut 2 ms, then high-pass at 150 Hz. One cycle at 150 Hz lasts
+  6.7 ms, longer than the snippet, so the filter cannot tell the slow signal's slope from
+  the spike, and the slope stays.
+- **Green, this plugin:** cut 42 ms (20 ms on each side), apply the same filter, then keep
+  only the middle 2 ms. The filter has room to remove the slow signal, and its start-up
+  transient falls in the parts thrown away.
 
-**4. Cut wide, filter, then trim.** This plugin takes an extra 20 ms on each side, runs the
-same filter, and throws the extra away. The transient (far left) goes with it.
+Same 100 spikes, same filter. Only the window differs, and the spread at the left edge drops
+from 24 to 7 µV (SD). This unit was picked because it shows the problem clearly.
 
-![This plugin: cut 42 ms, filter, keep the middle 2 ms](docs/4_padded.png)
+![The 2 ms and 42 ms pipelines, from one spike time to 100 waveforms](docs/3_pipelines.png)
 
-These are the same 100 spikes and the same filter as in step 3. The spread at the left edge
-drops from 24 to 7 µV (SD). This unit was picked because it shows the problem clearly.
+**In other units.** One unit from each of three Neuropixels 2.0 shanks, 40 spikes each, both
+pipelines on the same axes. The effect is smaller than in the unit above. Over 40 units per
+shank, the median spread at the left edge drops from 17, 12 and 18 µV to 9, 8 and 8 µV.
+
+![Three units, 2 ms window vs 42 ms window](docs/edge.png)
 
 ## Install
 
@@ -63,8 +70,8 @@ file.
 ```bash
 python -m pytest tests
 python tests/gui_check.py COPY_OF_KILOSORT_DIR OUT_DIR      # opens a phy window
-python docs/make_readme_figures.py KS_DIR TEMPLATE START_S  # figures 1-4
-python docs/make_edge_figure.py docs/edge.png "NAME=KS_DIR" ...
+python docs/make_readme_figures.py KS_DIR TEMPLATE START_S  # figures 1-3
+python docs/make_edge_figure.py docs/edge.png "NAME=KS_DIR" ...    # one unit per KS_DIR
 ```
 
 ## License
