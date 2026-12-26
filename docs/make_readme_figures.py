@@ -27,6 +27,8 @@ def main():
     sys.path.insert(0, str(HERE.parent))
     from padded_waveforms import PAD_MS, filter_and_trim, read_padded
 
+    # The one palette, shared with make_edge_figure.py: pink = 2 ms window (phy), green = 42 ms
+    # window (this plugin), grey = raw data.
     RAW, PHY, GOOD, CUT = "#555555", "#c0398b", "#1f7a4d", "#f3c9a5"
     plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
 
@@ -79,51 +81,100 @@ def main():
         ax.plot(t_ms, waves.T, c=color, lw=.5, alpha=.4)
         ax.set(title=title, xlabel="ms from spike", ylabel="µV")
 
-    # 1. Two seconds of one channel
+    # 1. Two seconds of one channel. Black, not the branch colours, which mean a window size.
     fig, ax = plt.subplots(figsize=(10, 2.8))
     y = x[i0:i0 + int(2 * fs)][:, ch][:, 0] * a.uv
     ax.plot(np.arange(len(y)) / fs, y, c=RAW, lw=.5)
     top = y.max() + .12 * np.ptp(y)
-    ax.plot((shown - i0) / fs, np.full(len(shown), top), "v", c=GOOD, ms=5)
-    ax.plot((ex - i0) / fs, top, "v", c=PHY, ms=8)
-    ax.set(title="Raw recording, one channel (triangles: one unit's spikes; pink: the spike below)",
+    ax.plot((shown - i0) / fs, np.full(len(shown), top), "v", c="#999999", ms=5)
+    ax.plot((ex - i0) / fs, top, "v", c="black", ms=8)
+    ax.set(title="Raw recording, one channel (triangles: one unit's spikes; black: the spike below)",
            xlabel="s", ylabel="µV", xlim=(0, 2))
     save(fig, "1_wideband.png")
 
-    # 2. Zoom, and 100 unfiltered waveforms
+    # 2. Zoom, and 100 unfiltered waveforms. Each snippet minus its own median, as in the
+    # pipeline figure: the offsets between spikes say nothing, the slope and curvature of the
+    # slow signal under each spike do.
     fig, ax = plt.subplots(1, 2, figsize=(10, 3))
     ax[0].plot(t_pad, ex_wide[0, :, 0], c=RAW, lw=.8)
-    ax[0].axvspan(t_ms[0], t_ms[-1], color=PHY, alpha=.2, lw=0)
-    ax[0].set(title="One spike (shaded: the 2 ms phy cuts out)", xlabel="ms from spike", ylabel="µV",
-              xlim=(t_pad[0], t_pad[-1]))
-    overlay(ax[1], raw, RAW, "100 spikes of this unit, unfiltered")
+    ax[0].axvline(0, c="black", lw=.8, ls=":")
+    ax[0].set(title="One spike", xlabel="ms from spike", ylabel="µV", xlim=(t_pad[0], t_pad[-1]))
+    overlay(ax[1], raw - np.median(raw, axis=1, keepdims=True), RAW,
+            "100 spikes of this unit, unfiltered (each centred)")
+    ax[1].set(xlim=(t_ms[0], t_ms[-1]))
     fig.tight_layout()
     save(fig, "2_unfiltered.png")
 
-    # 3. phy's default
-    fig, ax = plt.subplots(1, 3, figsize=(10, 3))
-    ax[0].plot(t_ms, ex_raw - np.median(ex_raw), c=RAW)
-    ax[0].set(title="Cut 2 ms", xlabel="ms from spike", ylabel="µV", ylim=(-ylim, ylim))
-    ax[1].plot(t_ms, ex_phy, c=PHY)
-    ax[1].set(title="Then filter it", xlabel="ms from spike", ylim=(-ylim, ylim))
-    overlay(ax[2], phy, PHY, "100 spikes, phy's default")
-    ax[2].set(ylim=(-ylim, ylim), ylabel="")
-    fig.tight_layout()
-    save(fig, "3_phy_default.png")
+    # 3. The two pipelines as a tree: one spike time, two window sizes, the same filter.
+    from matplotlib.patches import ConnectionPatch
+    fig = plt.figure(figsize=(10, 12.5))
+    gs = fig.add_gridspec(5, 4, hspace=1.2, wspace=.5, height_ratios=[1, 1, 1, 1, 1.25])
+    root = fig.add_subplot(gs[0, 1:3])
+    L1, R1 = fig.add_subplot(gs[1, 0:2]), fig.add_subplot(gs[1, 2:4])
+    L2, R2 = fig.add_subplot(gs[2, 0:2]), fig.add_subplot(gs[2, 2:4])
+    R3 = fig.add_subplot(gs[3, 2:4])
+    L4, R4 = fig.add_subplot(gs[4, 0:2]), fig.add_subplot(gs[4, 2:4], sharey=None)
 
-    # 4. This plugin
-    fig, ax = plt.subplots(1, 3, figsize=(10, 3), gridspec_kw={"width_ratios": [1.6, 1, 1]})
-    ax[0].plot(t_pad, ex_all, c=GOOD, lw=.8)
+    def arrow(axA, xa, axB, xb, color, label, side=1, ya=-.42, yb=1.3):
+        fig.add_artist(ConnectionPatch(
+            (xa, ya), (xb, yb), "axes fraction", "axes fraction", axesA=axA, axesB=axB,
+            arrowstyle="-|>", mutation_scale=16, lw=1.6, color=color))
+        # label beside the arrow's midpoint, in figure coordinates
+        pa = fig.transFigure.inverted().transform(axA.transAxes.transform((xa, ya)))
+        pb = fig.transFigure.inverted().transform(axB.transAxes.transform((xb, yb)))
+        fig.text((pa[0] + pb[0]) / 2 + side * .012, (pa[1] + pb[1]) / 2, label, color=color,
+                 ha="left" if side > 0 else "right", va="center", fontsize=10.5,
+                 fontweight="bold")
+
+    def short(ax, y, title, ylim=None):
+        ax.plot(t_ms, y, c=PHY, lw=1.3)
+        ax.set(title=title, xlabel="ms from spike", xlim=(t_ms[0], t_ms[-1]))
+        if ylim is not None:
+            ax.set_ylim(-ylim, ylim)
+
+    ex_raw_wide = ex_wide[0, :, 0]
+    root.plot(t_pad, ex_raw_wide, c=RAW, lw=.8)
+    root.axvline(0, c="black", lw=.9, ls=":")
+    root.axvspan(t_ms[0], t_ms[-1], color=PHY, alpha=.25, lw=0)
+    root.axvspan(t_pad[0], t_pad[-1], ymin=.94, ymax=1, color=GOOD, alpha=.8, lw=0)
+    root.set(title="The sorter gives a spike time (dotted)\npink: a 2 ms window; green bar: a 42 ms window",
+             xlabel="ms from spike", ylabel="µV", xlim=(t_pad[0], t_pad[-1]))
+
+    short(L1, ex_raw - np.median(ex_raw), "2 ms of raw data")
+    L1.set_ylabel("µV")
+    R1.plot(t_pad, ex_raw_wide - np.median(ex_raw_wide), c=GOOD, lw=.8)
+    R1.axvspan(t_ms[0], t_ms[-1], color=GOOD, alpha=.15, lw=0)
+    R1.set(title="42 ms of raw data (shaded: the same 2 ms)", xlabel="ms from spike",
+           ylabel="µV", xlim=(t_pad[0], t_pad[-1]))
+
+    short(L2, ex_phy, "Filtered: the slow slope survives", ylim)
+    L2.set_ylabel("µV")
+    R2.plot(t_pad, ex_all, c=GOOD, lw=.8)
     for lo, hi in ((t_pad[0], t_ms[0]), (t_ms[-1], t_pad[-1])):
-        ax[0].axvspan(lo, hi, color=CUT, alpha=.6, lw=0)
-    ax[0].set(title="Cut 42 ms, filter it (shaded: discarded)", xlabel="ms from spike", ylabel="µV",
-              xlim=(t_pad[0], t_pad[-1]))
-    ax[1].plot(t_ms, ex_all[pad:-pad], c=GOOD)
-    ax[1].set(title="Keep the middle 2 ms", xlabel="ms from spike", ylim=(-ylim, ylim))
-    overlay(ax[2], good, GOOD, "100 spikes, this plugin")
-    ax[2].set(ylim=(-ylim, ylim), ylabel="")
-    fig.tight_layout()
-    save(fig, "4_padded.png")
+        R2.axvspan(lo, hi, color=CUT, alpha=.6, lw=0)
+    R2.set(title="Filtered (shaded: thrown away)",
+           xlabel="ms from spike", ylabel="µV", xlim=(t_pad[0], t_pad[-1]))
+
+    R3.plot(t_ms, ex_all[pad:-pad], c=GOOD, lw=1.3)
+    R3.set(title="The middle 2 ms", xlabel="ms from spike", ylabel="µV",
+           xlim=(t_ms[0], t_ms[-1]), ylim=(-ylim, ylim))
+
+    for ax_, waves, color, name, sd in (
+            (L4, phy, PHY, "2 ms window (phy's default)", phy[:, 0].std()),
+            (R4, good, GOOD, "42 ms window (this plugin)", good[:, 0].std())):
+        ax_.plot(t_ms, waves.T, c=color, lw=.5, alpha=.4)
+        ax_.plot(t_ms, waves.mean(0), c="black", lw=1.2)
+        ax_.set(title=f"Result, 100 spikes: {name}\nspread at the left edge {sd:.0f} µV (SD)",
+                xlabel="ms from spike", ylabel="µV", xlim=(t_ms[0], t_ms[-1]), ylim=(-ylim, ylim))
+
+    arrow(root, .22, L1, .5, PHY, "cut 2 ms", side=-2.5, ya=-.5)
+    arrow(root, .78, R1, .5, GOOD, "cut 42 ms\n(20 ms each side)", ya=-.5, side=2.5)
+    arrow(L1, .5, L2, .5, PHY, "high-pass\n150 Hz", side=-1)
+    arrow(R1, .5, R2, .5, GOOD, "the same\nhigh-pass")
+    arrow(R2, .5, R3, .5, GOOD, "trim to\nthe middle 2 ms")
+    arrow(L2, .5, L4, .5, PHY, "nothing to trim", side=-1, yb=1.35)
+    arrow(R3, .5, R4, .5, GOOD, "", yb=1.35)
+    save(fig, "3_pipelines.png")
 
 
 if __name__ == "__main__":
